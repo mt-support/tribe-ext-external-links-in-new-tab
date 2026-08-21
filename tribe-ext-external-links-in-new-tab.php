@@ -4,7 +4,7 @@
  * Plugin URI:        https://theeventscalendar.com/extensions/external-event-links-in-a-new-tab/
  * GitHub Plugin URI: https://github.com/mt-support/tribe-ext-external-links-in-new-tab
  * Description:       This extension provides settings that force all external event links or specific link types to open in a new browser tab.
- * Version:           1.0.1
+ * Version:           1.0.2
  * Extension Class:   Tribe\Extensions\External_Links_In_New_Tab\Main
  * Author:            The Events Calendar
  * Author URI:        https://evnt.is/1971
@@ -38,6 +38,13 @@ if (
 	 * Extension main class, class begins loading on init() function.
 	 */
 	class Main extends Tribe__Extension {
+
+		/**
+		 * @var Settings
+		 *
+		 * @since 1.0.0
+		 */
+		protected $settings;
 
 		/**
 		 * @var Tribe__Autoloader
@@ -182,7 +189,7 @@ if (
 		 * @return bool
 		 */
 		private function php_version_check() {
-			$php_required_version = '5.6';
+			$php_required_version = '7.4';
 
 			if ( version_compare( PHP_VERSION, $php_required_version, '<' ) ) {
 				if (
@@ -270,63 +277,128 @@ if (
 		 * @param string $content the post content.
 		 * @return string the modified post content.
 		 */
-		function open_content_links_in_new_tab( $content ) {
-			$pattern = '/<a(.*?)?href=[\'"]?[\'"]?(.*?)?>/i';
+		public function open_content_links_in_new_tab( $content ) {
+			if ( empty( $content ) || ! is_string( $content ) ) {
+				return $content;
+			}
 
-			$content = preg_replace_callback(
+			// If WordPress 6.2+ WP_HTML_Tag_Processor is available, use the official streaming HTML API.
+			if ( class_exists( 'WP_HTML_Tag_Processor' ) ) {
+				$tags = new \WP_HTML_Tag_Processor( $content );
+
+				while ( $tags->next_tag( 'a' ) ) {
+					$href = $tags->get_attribute( 'href' );
+
+					if ( empty( $href ) || ! is_string( $href ) || $this->is_local_link( $href ) ) {
+						continue;
+					}
+
+					// Don't overwrite existing target if already set
+					$target = $tags->get_attribute( 'target' );
+					if ( ! empty( $target ) ) {
+						continue;
+					}
+
+					$tags->set_attribute( 'target', '_blank' );
+
+					// Ensure rel="noopener noreferrer"
+					$rel = $tags->get_attribute( 'rel' );
+					$rel_values = ! empty( $rel ) && is_string( $rel ) ? preg_split( '/\s+/', trim( $rel ) ) : [];
+					if ( ! is_array( $rel_values ) ) {
+						$rel_values = [];
+					}
+					if ( ! in_array( 'noopener', $rel_values, true ) ) {
+						$rel_values[] = 'noopener';
+					}
+					if ( ! in_array( 'noreferrer', $rel_values, true ) ) {
+						$rel_values[] = 'noreferrer';
+					}
+					$tags->set_attribute( 'rel', implode( ' ', $rel_values ) );
+				}
+
+				return $tags->get_updated_html();
+			}
+
+			// Fallback for legacy WordPress versions (< 6.2)
+			$pattern = '/<a\s+[^>]*?href=[\'"]([^\'"]*?)[\'"][^>]*?>/is';
+
+			return preg_replace_callback(
 				$pattern,
 				function( $matches ) {
-					$tpl = array_shift( $matches ) ;
-					$href = isset( $matches[1] ) ? $matches[1] : null;
+					$full_tag = $matches[0];
+					$href     = isset( $matches[1] ) ? $matches[1] : '';
 
-					// Ignore anchor links.
-					if ( trim( $href ) && 0 === strpos( $href, '#' ) ) {
-						return $tpl;
+					if ( empty( $href ) || $this->is_local_link( $href ) ) {
+						return $full_tag;
 					}
 
-					// Ignore local links.
-					if ( $this->is_local_link( $href ) ) {
-						return $tpl;
+					// Check if target is already specified
+					if ( preg_match( '/\btarget\s*=/i', $full_tag ) ) {
+						return $full_tag;
 					}
 
-					// Ignore links that already have a target set.
-					if ( preg_match( '/target=[\'"]?(.*?)[\'"]?/i', $tpl ) ) {
-						return $tpl;
+					$tag_without_closing = rtrim( substr( $full_tag, 0, -1 ) );
+
+					// Check if rel attribute already exists
+					if ( preg_match( '/\brel=[\'"]([^\'"]*?)[\'"]/i', $full_tag, $rel_matches ) ) {
+						$existing_rel = $rel_matches[1];
+						$new_rel      = trim( $existing_rel . ' noopener noreferrer' );
+						$tag_updated  = preg_replace( '/\brel=[\'"][^\'"]*?[\'"]/i', 'rel="' . esc_attr( $new_rel ) . '"', $tag_without_closing );
+						return $tag_updated . ' target="_blank">';
 					}
 
-					return preg_replace_callback(
-						'/href=[\'"]+(.*?)[\'"]+/i',
-						function( $matches2 ) {
-							return sprintf( '%s target="_blank" rel="noopener noreferrer"', array_shift( $matches2 ) );
-						},
-						$tpl
-					);
+					return $tag_without_closing . ' target="_blank" rel="noopener noreferrer">';
 				},
 				$content
 			);
-
-			return $content;
 		}
 
+		/**
+		 * Check if a URL is local to the current site (or relative).
+		 *
+		 * @since 1.0.0
+		 *
+		 * @param string $url The URL to check.
+		 * @return bool True if local, false if external.
+		 */
 		public function is_local_link( $url ) {
-			$url_components   = wp_parse_url($url);
-			$local_components = tribe_cache()->get( 'tribe_parse_home_url' );
-
-			if ( empty( $local_components ) ) {
-				$local_components = wp_parse_url( home_url() );
-				tribe_cache()->set( 'tribe_parse_home_url', $local_components );
+			if ( empty( $url ) || ! is_string( $url ) ) {
+				return true;
 			}
 
-			if ( empty( $url_components['host'] ) ) {
+			$trimmed = trim( $url );
+			if ( '' === $trimmed || 0 === strpos( $trimmed, '#' ) || 0 === strpos( $trimmed, 'javascript:' ) || 0 === strpos( $trimmed, 'mailto:' ) || 0 === strpos( $trimmed, 'tel:' ) ) {
+				return true;
+			}
+
+			$url_components = wp_parse_url( $url );
+			if ( ! is_array( $url_components ) || empty( $url_components['host'] ) ) {
 				return true;  // Relative URL like '/relative.php' or '/' is local.
 			}
 
-			if ( strcasecmp( $url_components['host'], $local_components['host'] ) === 0 ) {
-				return true; // URL host looks exactly like the local host.
+			$local_components = tribe_cache()->get( 'tribe_parse_home_url' );
+
+			if ( empty( $local_components ) || ! is_array( $local_components ) || empty( $local_components['host'] ) ) {
+				$local_components = wp_parse_url( home_url() );
+				if ( is_array( $local_components ) && ! empty( $local_components['host'] ) ) {
+					tribe_cache()->set( 'tribe_parse_home_url', $local_components );
+				}
 			}
 
-			if ( false !== strrpos( strtolower( $url_components['host'] ), '.' . $local_components['host'] ) ) {
-				return true; // URL is a subdomain of local host.
+			if ( empty( $local_components['host'] ) ) {
+				return false;
+			}
+
+			$url_host   = strtolower( (string) $url_components['host'] );
+			$local_host = strtolower( (string) $local_components['host'] );
+
+			if ( $url_host === $local_host ) {
+				return true; // Exact host match.
+			}
+
+			$dot_local = '.' . $local_host;
+			if ( substr( $url_host, -strlen( $dot_local ) ) === $dot_local ) {
+				return true; // Subdomain match.
 			}
 
 			return false;
@@ -337,11 +409,29 @@ if (
 		 *
 		 * @since 1.0.0
 		 *
-		 * @param string $target the original target.
-		 * @return string new target.
+		 * @param string $target     The original target.
+		 * @param mixed  $url_or_id  The URL string or post ID passed by filter.
+		 * @return string New target.
 		 */
-		public function return_blank_link_target( $target, $url ) {
-			if ( $this->is_local_link( $url ) ) {
+		public function return_blank_link_target( $target = '_self', $url_or_id = '' ) {
+			$url = $url_or_id;
+
+			// If TEC or caller passed a post ID instead of a URL string:
+			if ( is_numeric( $url_or_id ) && (int) $url_or_id > 0 ) {
+				$post_id = (int) $url_or_id;
+				$url     = '';
+				if ( function_exists( 'tribe_get_venue_website_url' ) ) {
+					$url = tribe_get_venue_website_url( $post_id );
+				}
+				if ( empty( $url ) && function_exists( 'tribe_get_organizer_website_url' ) ) {
+					$url = tribe_get_organizer_website_url( $post_id );
+				}
+				if ( empty( $url ) && function_exists( 'tribe_get_event_website_url' ) ) {
+					$url = tribe_get_event_website_url( $post_id );
+				}
+			}
+
+			if ( empty( $url ) || ! is_string( $url ) || $this->is_local_link( $url ) ) {
 				return $target;
 			}
 
