@@ -2,10 +2,10 @@
 Contributors: theeventscalendar
 Donate link: https://evnt.is/29
 Tags: events, calendar
-Requires at least: 4.9.16
-Tested up to: 5.8.0
-Requires PHP: 5.6
-Stable tag: 1.0.1
+Requires at least: 5.6
+Tested up to: 6.7
+Requires PHP: 7.4
+Stable tag: 1.0.2
 License: GPL version 3 or any later version
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -35,6 +35,14 @@ Please visit our [extension library](https://theeventscalendar.com/extensions/) 
 We're always interested in your feedback and our [Help Desk](https://support.theeventscalendar.com/) are the best place to flag any issues. Do note, however, that the degree of support we provide for extensions like this one tends to be very limited.
 
 == Changelog ==
+
+= [1.0.2] 2026-08-21 =
+
+* Fix - Compatibility with PHP 8.0, 8.1, 8.2, 8.3, and 8.4+.
+* Fix - Resolve dynamic property deprecation in PHP 8.2+.
+* Fix - Ensure type safety with `in_array()` and array functions in PHP 8.0+.
+* Fix - Support numeric post ID arguments passed by The Events Calendar filters.
+* Enhance - Use WordPress 6.2+ `WP_HTML_Tag_Processor` for robust HTML content link handling.
 
 = [1.0.1] 2021-07-30 =
 

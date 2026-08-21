@@ -136,11 +136,19 @@ if ( ! class_exists( Settings::class ) ) {
 		 * @return boolean
 		 */
 		public function get_type_option( $option = '' ) {
+			if ( empty( $option ) || ! is_string( $option ) ) {
+				return false;
+			}
+
 			$key = $this->sanitize_option_key( 'link_target_settings' );
 
 			$options = tribe_get_option( $key, [] );
-			
-			return in_array( $option, $options );
+
+			if ( ! is_array( $options ) ) {
+				$options = (array) $options;
+			}
+
+			return in_array( $option, $options, true );
 		}
 
 		/**
@@ -153,6 +161,10 @@ if ( ! class_exists( Settings::class ) ) {
 		 * @return string
 		 */
 		private function sanitize_option_key( $key = '' ) {
+			if ( empty( $key ) || ! is_string( $key ) ) {
+				return '';
+			}
+
 			$prefix = $this->get_options_prefix();
 
 			if ( 0 === strpos( $key, $prefix ) ) {
@@ -267,16 +279,14 @@ if ( ! class_exists( Settings::class ) ) {
 		 * @return array
 		 */
 		private function prefix_settings_field_keys( array $fields ) {
-			$prefixed_fields = array_combine(
-				array_map(
-					function ( $key ) {
-						return $this->get_options_prefix() . $key;
-					}, array_keys( $fields )
-				),
-				$fields
-			);
+			$prefix          = $this->get_options_prefix();
+			$prefixed_fields = [];
 
-			return (array) $prefixed_fields;
+			foreach ( $fields as $key => $value ) {
+				$prefixed_fields[ $prefix . $key ] = $value;
+			}
+
+			return $prefixed_fields;
 		}
 
 		/**

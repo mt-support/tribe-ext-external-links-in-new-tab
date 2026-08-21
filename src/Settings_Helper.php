@@ -136,6 +136,9 @@ if ( ! class_exists( Settings_Helper::class ) ) {
 		 * @return array $fields The fields within tribe settings page
 		 */
 		public function filter_options( $fields, $tab ) {
+			if ( ! is_array( $fields ) ) {
+				return $fields;
+			}
 
 			// Fields appended to misc section.
 			if ( array_key_exists( $tab, $this->insert_fields_misc ) ) {
